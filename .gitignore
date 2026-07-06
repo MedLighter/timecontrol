@@ -42,3 +42,6 @@ yarn-error.*
 
 # release artifacts
 releases/*.apk
+
+# local terminal logs
+terminals/
