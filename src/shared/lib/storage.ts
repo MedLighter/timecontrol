@@ -5,14 +5,32 @@ import { buildAnalyticsBundle, buildDailyStats } from './analytics';
 import { buildCategoryUsageCounts, sortCategoriesByUsage } from './categoryPopularity';
 
 import { defaultCategories } from '../../entities/activity/defaultCategories';
+import { defaultDayGoalTemplate } from '../../entities/dayGoal/defaultDayGoal';
 import { defaultSettings } from '../../entities/settings/defaultSettings';
-import type { ActivityCategory, AppSettings, AppSnapshot, DailyStats, TimeSlot } from '../types/models';
+import {
+  createDefaultValues,
+  mergeDayGoalValues,
+  migrateLegacyDayGoals,
+  normalizeDayGoalTemplate,
+  resolveDayGoalFromDay,
+} from './dayGoals';
+import type {
+  ActivityCategory,
+  AppSettings,
+  AppSnapshot,
+  DailyStats,
+  DayGoalDay,
+  DayGoalTemplate,
+  TimeSlot,
+} from '../types/models';
 import { formatSlotTime, getCheckInSlot, getDayKey, getSlotStatus } from './time';
 
 const STORAGE_KEYS = {
   categories: 'timecontrol.categories',
   settings: 'timecontrol.settings',
   slots: 'timecontrol.slots',
+  dayGoalTemplate: 'timecontrol.dayGoalTemplate',
+  dayGoalDays: 'timecontrol.dayGoalDays',
 } as const;
 
 let categoriesCache: ActivityCategory[] | null = null;
@@ -23,6 +41,8 @@ let slotsDirty = false;
 let settingsDirty = false;
 let categoriesDirty = false;
 let categoryUsageCountsCache: Map<string, number> | null = null;
+let dayGoalDaysCache: Record<string, DayGoalDay> | null = null;
+let dayGoalDaysDirty = false;
 
 function parseJson<T>(value: string | null, fallback: T): T {
   if (!value) {
@@ -49,6 +69,8 @@ export function clearStoreCache() {
   settingsDirty = false;
   categoriesDirty = false;
   categoryUsageCountsCache = null;
+  dayGoalDaysCache = null;
+  dayGoalDaysDirty = false;
 }
 
 function invalidateCategoryUsageCounts() {
@@ -95,15 +117,43 @@ async function persistSettingsIfNeeded() {
   settingsDirty = false;
 }
 
+async function persistDayGoalDaysIfNeeded() {
+  if (!dayGoalDaysDirty || !dayGoalDaysCache) {
+    return;
+  }
+
+  await saveJson(STORAGE_KEYS.dayGoalDays, dayGoalDaysCache);
+  dayGoalDaysDirty = false;
+}
+
+function ensureDayGoalInMemory() {
+  if (!dayGoalDaysCache) {
+    dayGoalDaysCache = {};
+  }
+}
+
+function getDayGoalsMapInMemory() {
+  ensureDayGoalInMemory();
+
+  const result: Record<string, ReturnType<typeof resolveDayGoalFromDay>> = {};
+  for (const day of Object.values(dayGoalDaysCache!)) {
+    result[day.dayKey] = resolveDayGoalFromDay(day);
+  }
+
+  return result;
+}
+
 async function loadStore() {
   if (storeLoaded) {
     return;
   }
 
-  const [categoriesRaw, settingsRaw, slotsRaw] = await Promise.all([
+  const [categoriesRaw, settingsRaw, slotsRaw, dayGoalTemplateRaw, dayGoalDaysRaw] = await Promise.all([
     AsyncStorage.getItem(STORAGE_KEYS.categories),
     AsyncStorage.getItem(STORAGE_KEYS.settings),
     AsyncStorage.getItem(STORAGE_KEYS.slots),
+    AsyncStorage.getItem(STORAGE_KEYS.dayGoalTemplate),
+    AsyncStorage.getItem(STORAGE_KEYS.dayGoalDays),
   ]);
 
   const parsedCategories = parseJson<ActivityCategory[]>(categoriesRaw, []);
@@ -116,6 +166,15 @@ async function loadStore() {
   settingsCache = { ...defaultSettings, ...parsedSettings };
 
   slotsCache = parseJson<TimeSlot[]>(slotsRaw, []);
+  const legacyTemplate = parseJson<DayGoalTemplate | null>(dayGoalTemplateRaw, null);
+  const rawDays = parseJson<Record<string, DayGoalDay>>(dayGoalDaysRaw, {});
+  const needsMigration =
+    legacyTemplate !== null ||
+    Object.values(rawDays).some((day) => !day.title || !day.items || day.items.length === 0);
+  dayGoalDaysCache = migrateLegacyDayGoals(legacyTemplate, rawDays);
+  if (needsMigration) {
+    dayGoalDaysDirty = true;
+  }
   invalidateCategoryUsageCounts();
   storeLoaded = true;
 }
@@ -231,6 +290,7 @@ function buildSnapshotFromMemory(now = new Date()): AppSnapshot {
     stats: analytics.daily,
     analytics,
     dayFinished: todaySlots.length > 0 && todaySlots.every((slot) => slot.status === 'filled'),
+    dayGoals: getDayGoalsMapInMemory(),
   };
 }
 
@@ -391,6 +451,91 @@ export async function deleteCategory(categoryId: string) {
   return buildSnapshotFromMemory(now);
 }
 
+export async function createDayGoal(dayKey: string, template: DayGoalTemplate = defaultDayGoalTemplate) {
+  await loadStore();
+  ensureDayGoalInMemory();
+
+  if (dayGoalDaysCache![dayKey]) {
+    return buildSnapshotFromMemory();
+  }
+
+  const normalized = normalizeDayGoalTemplate(template);
+  const now = new Date().toISOString();
+  dayGoalDaysCache![dayKey] = {
+    dayKey,
+    title: normalized.title,
+    items: normalized.items,
+    values: createDefaultValues(normalized),
+    createdAt: now,
+    updatedAt: now,
+  };
+  dayGoalDaysDirty = true;
+  await persistDayGoalDaysIfNeeded();
+
+  return buildSnapshotFromMemory();
+}
+
+export async function updateDayGoalForDay(dayKey: string, template: DayGoalTemplate) {
+  await loadStore();
+  ensureDayGoalInMemory();
+
+  const existing = dayGoalDaysCache![dayKey];
+  if (!existing) {
+    return createDayGoal(dayKey, template);
+  }
+
+  const normalized = normalizeDayGoalTemplate(template);
+  const now = new Date().toISOString();
+  dayGoalDaysCache![dayKey] = {
+    ...existing,
+    title: normalized.title,
+    items: normalized.items,
+    values: mergeDayGoalValues(normalized, existing.values),
+    updatedAt: now,
+  };
+  dayGoalDaysDirty = true;
+  await persistDayGoalDaysIfNeeded();
+
+  return buildSnapshotFromMemory();
+}
+
+export async function updateDayGoalItemValue(
+  itemId: string,
+  patch: { checked?: boolean; value?: number },
+  dayKey: string,
+) {
+  await loadStore();
+  ensureDayGoalInMemory();
+
+  const existing = dayGoalDaysCache![dayKey];
+  if (!existing) {
+    return buildSnapshotFromMemory();
+  }
+
+  const now = new Date().toISOString();
+  const nextValues = existing.values.map((entry) => {
+    if (entry.id !== itemId) {
+      return entry;
+    }
+
+    return {
+      ...entry,
+      ...(patch.checked !== undefined ? { checked: patch.checked } : {}),
+      ...(patch.value !== undefined ? { value: patch.value } : {}),
+    };
+  });
+
+  dayGoalDaysCache![dayKey] = {
+    ...existing,
+    values: nextValues,
+    updatedAt: now,
+  };
+  dayGoalDaysDirty = true;
+  await persistDayGoalDaysIfNeeded();
+
+  return buildSnapshotFromMemory();
+}
+
 export async function getDailyStats(date: Date): Promise<DailyStats> {
   await loadStore();
   return buildDailyStats(date, settingsCache!, categoriesCache!, slotsCache ?? []);
@@ -414,6 +559,6 @@ export async function resetAllData() {
 export async function getAppSnapshot(): Promise<AppSnapshot> {
   await loadStore();
   const snapshot = buildSnapshotFromMemory();
-  await persistSlotsIfNeeded();
+  await Promise.all([persistSlotsIfNeeded(), persistDayGoalDaysIfNeeded()]);
   return snapshot;
 }

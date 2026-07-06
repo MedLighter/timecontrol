@@ -12,6 +12,8 @@ import type {
   AppSettings,
   CheckInSlot,
   DailyStats,
+  DayGoalTemplate,
+  ResolvedDayGoal,
   TimeSlot,
 } from '../../shared/types/models';
 import type { AppSnapshot } from '../../shared/types/models';
@@ -22,6 +24,9 @@ import {
   getAppSnapshot,
   resetAllData,
   updateCategory,
+  createDayGoal,
+  updateDayGoalForDay,
+  updateDayGoalItemValue,
   updateSettings,
   updateSlot,
 } from '../../shared/lib/storage';
@@ -39,6 +44,7 @@ type AppState = {
   stats: DailyStats | null;
   analytics: AnalyticsBundle | null;
   notificationStatus: NotificationStatus;
+  dayGoals: Record<string, ResolvedDayGoal> | null;
 };
 
 type AppContextValue = AppState & {
@@ -51,6 +57,13 @@ type AppContextValue = AppState & {
   createCategory: (input: CategoryInput) => Promise<void>;
   updateCategory: (categoryId: string, input: Partial<CategoryInput>) => Promise<void>;
   deleteCategory: (categoryId: string) => Promise<void>;
+  createDayGoal: (dayKey: string, template?: DayGoalTemplate) => Promise<void>;
+  updateDayGoalForDay: (dayKey: string, template: DayGoalTemplate) => Promise<void>;
+  updateDayGoalItemValue: (
+    dayKey: string,
+    itemId: string,
+    patch: { checked?: boolean; value?: number },
+  ) => Promise<void>;
   wipeData: () => Promise<void>;
 };
 
@@ -64,6 +77,7 @@ const initialState: AppState = {
   stats: null,
   analytics: null,
   notificationStatus: 'unknown',
+  dayGoals: null,
 };
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -79,6 +93,7 @@ function snapshotToState(snapshot: AppSnapshot, notificationStatus: Notification
     stats: snapshot.stats,
     analytics: snapshot.analytics,
     notificationStatus,
+    dayGoals: snapshot.dayGoals,
   };
 }
 
@@ -214,6 +229,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const applyDayGoalSnapshot = useCallback((snapshot: AppSnapshot) => {
+    setState((prev) => ({
+      ...prev,
+      dayGoals: snapshot.dayGoals,
+    }));
+  }, []);
+
   const handleCreateCategory = useCallback(
     async (input: CategoryInput) => {
       const snapshot = await createCategory(input);
@@ -239,6 +261,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [applyCategorySnapshot, queueNotificationReschedule],
   );
 
+  const handleCreateDayGoal = useCallback(
+    async (dayKey: string, template?: DayGoalTemplate) => {
+      const snapshot = await createDayGoal(dayKey, template);
+      applyDayGoalSnapshot(snapshot);
+    },
+    [applyDayGoalSnapshot],
+  );
+
+  const handleUpdateDayGoalForDay = useCallback(
+    async (dayKey: string, template: DayGoalTemplate) => {
+      const snapshot = await updateDayGoalForDay(dayKey, template);
+      applyDayGoalSnapshot(snapshot);
+    },
+    [applyDayGoalSnapshot],
+  );
+
+  const handleUpdateDayGoalItemValue = useCallback(
+    async (dayKey: string, itemId: string, patch: { checked?: boolean; value?: number }) => {
+      const snapshot = await updateDayGoalItemValue(itemId, patch, dayKey);
+      applyDayGoalSnapshot(snapshot);
+    },
+    [applyDayGoalSnapshot],
+  );
+
   const wipeData = useCallback(async () => {
     await resetAllData();
     const [snapshot, granted] = await Promise.all([getAppSnapshot(), getNotificationPermissionState()]);
@@ -258,6 +304,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       createCategory: handleCreateCategory,
       updateCategory: handleUpdateCategory,
       deleteCategory: handleDeleteCategory,
+      createDayGoal: handleCreateDayGoal,
+      updateDayGoalForDay: handleUpdateDayGoalForDay,
+      updateDayGoalItemValue: handleUpdateDayGoalItemValue,
       wipeData,
     }),
     [
@@ -265,6 +314,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       handleCreateCategory,
       handleDeleteCategory,
       handleUpdateCategory,
+      handleCreateDayGoal,
+      handleUpdateDayGoalForDay,
+      handleUpdateDayGoalItemValue,
       patchSettings,
       patchSlot,
       refresh,

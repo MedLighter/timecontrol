@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { DayGoalSection } from '../features/dayGoal/DayGoalSection';
 import { useAppState } from '../features/app/appContext';
 import { colors, radius, spacing, typography } from '../shared/config/theme';
 import { formatSlotTime, getCurrentTimelineSlotId } from '../shared/lib/time';
@@ -163,6 +164,8 @@ export function TodayScreen() {
           </GlassCard>
         </FadeInView>
       ) : null}
+
+      <DayGoalSection />
 
       {todaySlots.length === 0 ? (
         <FadeInView delay={80}>

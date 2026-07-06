@@ -124,6 +124,50 @@ export type AnalyticsBundle = {
   weekHourHeatmap: HourBucket[];
 };
 
+export type DayGoalItemType = 'checkbox' | 'slider';
+
+export type DayGoalItemTemplate = {
+  id: string;
+  type: DayGoalItemType;
+  label: string;
+  sliderMin?: number;
+  sliderMax?: number;
+  sliderStep?: number;
+};
+
+export type DayGoalTemplate = {
+  title: string;
+  items: DayGoalItemTemplate[];
+};
+
+export type DayGoalItemValue = {
+  id: string;
+  checked?: boolean;
+  value?: number;
+};
+
+export type DayGoalDay = {
+  dayKey: string;
+  title: string;
+  items: DayGoalItemTemplate[];
+  values: DayGoalItemValue[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ResolvedDayGoalItem = DayGoalItemTemplate & {
+  checked: boolean;
+  value: number;
+};
+
+export type ResolvedDayGoal = {
+  dayKey: string;
+  title: string;
+  items: ResolvedDayGoalItem[];
+  checkboxTotal: number;
+  checkboxDone: number;
+};
+
 export type NotificationStatus = 'unknown' | 'granted' | 'denied';
 
 export type CheckInSlot = TimeSlot & {
@@ -139,4 +183,5 @@ export type AppSnapshot = {
   stats: DailyStats;
   analytics: AnalyticsBundle;
   dayFinished: boolean;
+  dayGoals: Record<string, ResolvedDayGoal>;
 };
