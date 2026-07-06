@@ -1,0 +1,55 @@
+{
+  "expo": {
+    "name": "Time Control",
+    "slug": "time-control-app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/logo.png",
+    "userInterfaceStyle": "dark",
+    "plugins": [
+      [
+        "expo-status-bar",
+        {
+          "style": "light"
+        }
+      ],
+      [
+        "expo-navigation-bar",
+        {
+          "style": "light",
+          "enforceContrast": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/logo.png",
+          "color": "#4D8DFF",
+          "defaultChannel": "check-in-v2"
+        }
+      ]
+    ],
+    "ios": {
+      "icon": "./assets/logo.png",
+      "supportsTablet": true
+    },
+    "android": {
+      "permissions": [
+        "POST_NOTIFICATIONS",
+        "RECEIVE_BOOT_COMPLETED",
+        "VIBRATE",
+        "WAKE_LOCK",
+        "SCHEDULE_EXACT_ALARM"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#070A0F",
+        "foregroundImage": "./assets/logo.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.anonymous.timecontrolapp"
+    },
+    "web": {
+      "favicon": "./assets/logo.png"
+    }
+  }
+}
